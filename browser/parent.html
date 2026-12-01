@@ -15,7 +15,7 @@
 <div class="content"><section class="card"><div class="eyebrow">SAFETY</div><h2 style="margin:5px 0">Emergency & check-in</h2><p class="muted small">Send an SOS or confirm you reached safely.</p><div class="actions"><button class="danger" id="sos">Send SOS</button><button class="secondary" id="checkin">Reached safely</button></div></section><section class="card"><div class="eyebrow">RECENT ACTIVITY</div><h2 style="margin:5px 0">Connection events</h2><div id="activity" class="list"><div class="item muted small">No activity yet.</div></div></section></div>
 <p class="footer">Family Guard browser preview. Keep this page open during testing. Browser background location is not guaranteed; for reliable background tracking use a native app with foreground service and persistent notification.</p></main></div>
 <script type="module">
-import { createAuthClient, SupabaseAuthAdapter } from "https://esm.sh/@neon/auth";
+import { createClient, SupabaseAuthAdapter } from "https://esm.sh/@neondatabase/neon-js";
 const NEON_AUTH_URL = "https://ep-winter-moon-bidwyuwl.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 const authClient = createAuthClient(NEON_AUTH_URL, { adapter: SupabaseAuthAdapter() });
 const API='https://mayuu-control-neon-api-git-main-mayurpisal627-devs-projects.vercel.app/api/family';
@@ -24,7 +24,7 @@ const $=id=>document.getElementById(id);
 function note(msg,type=''){const n=$('notice');n.textContent=msg;n.className='notice '+type;n.classList.remove('hidden');}
 function authNote(msg,type='err'){$('msg').textContent=msg;$('msg').className='notice '+type;}
 function log(msg){const el=document.createElement('div');el.className='item small';el.textContent=new Date().toLocaleTimeString()+' · '+msg;$('activity').prepend(el);}
-async function api(path,method='GET',body){const headers={'Content-Type':'application/json'};const session=await authClient.getSession();const access=session?.data?.session?.access_token;if(access)headers.Authorization='Bearer '+access;const url=API+'?path='+encodeURIComponent(path);const r=await fetch(url,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
+async function api(path,method='GET',body){const headers={'Content-Type':'application/json'};const session=await authClient.auth.getSession();const access=session?.data?.session?.access_token;if(access)headers.Authorization='Bearer '+access;const url=API+'?path='+encodeURIComponent(path);const r=await fetch(url,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
 function showAuth(){ $('authView').classList.remove('hidden');$('appView').classList.add('hidden');}
 function showApp(){ $('authView').classList.add('hidden');$('appView').classList.remove('hidden');$('roleLabel').textContent='PARENT OVERVIEW';$('welcome').textContent='Family overview';$('parentPair').classList.toggle('hidden',false);$('childPair').classList.toggle('hidden',true);$('locationActions').innerHTML='';if(role==='child')$('locationActions').innerHTML='<button class="secondary" id="shareNow">Share current location now</button>';$('shareNow')?.addEventListener('click',sendLocation);loadStatus();clearInterval(refreshLoop);refreshLoop=setInterval(loadStatus,15000);}
 async function auth(){
@@ -32,26 +32,26 @@ async function auth(){
  if(isRegister){
   const displayName=$('displayName').value.trim(),accountRole='parent';
   if(displayName.length<2||password.length<10)throw new Error('Enter a name and password with at least 10 characters.');
-  const result=await authClient.signUp({email,password,options:{data:{name:displayName}}});
+  const result=await authClient.auth.signUp({email,password,options:{data:{name:displayName}}});
   if(result.error)throw result.error;
   sessionStorage.setItem('fg_pending_role',accountRole);sessionStorage.setItem('fg_pending_name',displayName);
   const profile=await api('/api/auth/profile','POST',{role:accountRole,displayName});
   role=profile.user.role;sessionStorage.setItem('fg_role',role);
   authNote('Account created and profile ready.','ok');isRegister=false;authMode();showApp();return;
  }
- const result=await authClient.signInWithPassword({email,password});
+ const result=await authClient.auth.signInWithPassword({email,password});
  if(result.error)throw result.error;
  const pendingRole=sessionStorage.getItem('fg_pending_role')||'parent';
  const pendingName=sessionStorage.getItem('fg_pending_name')||email.split('@')[0];
  const profile=await api('/api/auth/profile','POST',{role:pendingRole,displayName:pendingName});
  role=profile.user.role;
- if(role!=='parent'){await authClient.signOut();throw new Error('This is the Parent portal. Please use your parent account.');}
+ if(role!=='parent'){await authClient.auth.signOut();throw new Error('This is the Parent portal. Please use your parent account.');}
  sessionStorage.setItem('fg_role',role);sessionStorage.removeItem('fg_pending_role');sessionStorage.removeItem('fg_pending_name');
  showApp();
 }
 function authMode(){ $('authTitle').textContent=isRegister?'Create your account':'Welcome back';$('nameField').classList.toggle('hidden',!isRegister);$('submit').textContent=isRegister?'Create account':'Sign in';$('toggleAuth').textContent=isRegister?'Already have an account? Sign in':'Create account';$('msg').classList.add('hidden');}
 $('toggleAuth').onclick=()=>{isRegister=!isRegister;authMode();};$('submit').onclick=async()=>{ $('submit').disabled=true;try{await auth();}catch(e){authNote(e.message);}finally{$('submit').disabled=false;}};
-$('logout').onclick=async()=>{await authClient.signOut();role=null;sessionStorage.removeItem('fg_role');clearInterval(refreshLoop);showAuth();};
+$('logout').onclick=async()=>{await authClient.auth.signOut();role=null;sessionStorage.removeItem('fg_role');clearInterval(refreshLoop);showAuth();};
 async function loadStatus(){try{const s=await api('/api/family/status');$('linkedMetric').textContent=s.linked?'Linked':'Not linked';$('linkedSub').textContent=s.linked?(role==='parent'?'Child device paired':'Parent device paired'):'Pair a family device';const enabled=role==='child'?s.sharingEnabled===true:s.child?.sharingEnabled===true;$('sharingMetric').textContent=enabled?'On':'Off';$('sharingSub').textContent=enabled?'Consent enabled':'Waiting for consent';if(role==='parent'&&s.linked&&enabled){const l=await api('/api/family/child/location');if(l.location){const p=l.location;$('locationMetric').textContent=new Date(p.recorded_at).toLocaleTimeString();$('mapPanel').innerHTML='<div><strong>Child location received</strong>'+p.latitude.toFixed(5)+', '+p.longitude.toFixed(5)+'<br><a target="_blank" rel="noopener" href="https://www.google.com/maps?q='+p.latitude+','+p.longitude+'">Open in Google Maps</a><br><span class="small">Accuracy: '+(p.accuracyM??'—')+' m · Updated '+new Date(p.recorded_at).toLocaleString()+'</span></div>';}else $('mapPanel').innerHTML='<div><strong>Waiting for first location</strong>Child is linked; enable location sharing on child browser.</div>';}else if(role==='child')$('mapPanel').innerHTML='<div><strong>Your location is private</strong>Turn on sharing only when you want your parent to see it.</div>';else $('mapPanel').innerHTML='<div><strong>No live location</strong>Pair a child device and enable sharing.</div>';$('connection').textContent='● API connected';}catch(e){$('connection').textContent='● Connection issue';note(e.message,'err');}}
 $('makeCode').onclick=async()=>{try{const d=await api('/api/family/pairing-code','POST',{});$('codeBox').textContent='Pairing code: '+d.code+' · Expires in 15 minutes';$('codeBox').classList.remove('hidden');log('Created a child pairing code');}catch(e){note(e.message,'err');}};
 $('redeem').onclick=async()=>{try{await api('/api/family/redeem-code','POST',{code:$('pairCode').value.trim()});note('Parent and child accounts linked. Now enable location sharing.','ok');log('Paired with parent');await loadStatus();}catch(e){note(e.message,'err');}};
@@ -62,6 +62,6 @@ $('refresh').onclick=loadStatus;
 $('sos').onclick=async()=>{try{let pos=null;if(navigator.geolocation)pos=await new Promise(resolve=>navigator.geolocation.getCurrentPosition(resolve,()=>resolve(null),{timeout:5000}));await api('/api/sos','POST',{latitude:pos?.coords.latitude,longitude:pos?.coords.longitude,message:'SOS emergency from Family Guard browser'});note('SOS submitted to family server. Delivery notification is not configured yet.','ok');log('SOS submitted');}catch(e){note(e.message,'err');}};
 $('checkin').onclick=async()=>{try{await api('/api/check-ins','POST',{message:'Reached safely'});note('Check-in submitted.','ok');log('Safe check-in submitted');}catch(e){note(e.message,'err');}};
 $('navPair').onclick=()=>document.querySelector('#parentPair,#childPair').scrollIntoView({behavior:'smooth',block:'center'});$('navAlerts').onclick=()=>$('sos').scrollIntoView({behavior:'smooth',block:'center'});
-async function restoreSession(){try{const s=await authClient.getSession();if(!s?.data?.session){showAuth();return;}const email=s.data.session.user?.email||'';const pendingRole=sessionStorage.getItem('fg_pending_role')||'parent';const pendingName=sessionStorage.getItem('fg_pending_name')||email.split('@')[0]||'Family member';const p=await api('/api/auth/profile','POST',{role:pendingRole,displayName:pendingName});role=p.user.role;if(role!=='parent'){await authClient.signOut();showAuth();authNote('This account belongs in the other Family Guard portal.','err');return;}sessionStorage.setItem('fg_role',role);showApp();}catch(e){showAuth();authNote(e.message||'Session restore failed.','err');}}
+async function restoreSession(){try{const s=await authClient.auth.getSession();if(!s?.data?.session){showAuth();return;}const email=s.data.session.user?.email||'';const pendingRole=sessionStorage.getItem('fg_pending_role')||'parent';const pendingName=sessionStorage.getItem('fg_pending_name')||email.split('@')[0]||'Family member';const p=await api('/api/auth/profile','POST',{role:pendingRole,displayName:pendingName});role=p.user.role;if(role!=='parent'){await authClient.auth.signOut();showAuth();authNote('This account belongs in the other Family Guard portal.','err');return;}sessionStorage.setItem('fg_role',role);showApp();}catch(e){showAuth();authNote(e.message||'Session restore failed.','err');}}
 restoreSession();
 </script></body></html>
